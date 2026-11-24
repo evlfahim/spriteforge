@@ -44,6 +44,6 @@ Keep all logic (packing, animation sequencing, collision editing math, PNG/JSON 
 - [x] 9. Add pixel-ratio export (1x/2x/3x) and sheet optimization toggles with tests
 - [x] 10. Add undo/redo and project save/load (JSON) in web UI
 - [x] 11. Add CLI: sprite-forge build <project.json> producing PNG + JSON, with integration test
-- [ ] 12. Add live preview grid/zoom and collision overlay rendering
+- [x] 12. Add live preview grid/zoom and collision overlay rendering
 - [ ] 13. Polish UI (dark theme, toolbar, status bar) and add keyboard shortcuts
 - [ ] 14. Write README: how to run web app and CLI, how to use core as a plugin, and how to package the plugin adapter

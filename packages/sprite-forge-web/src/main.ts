@@ -44,6 +44,9 @@ let drag:
   | null = null;
 
 let viewScale = 1;
+let zoom = 1;
+let gridOn = true;
+let showBoxes = true;
 
 app.innerHTML = `
   <div class="app">
@@ -73,6 +76,14 @@ app.innerHTML = `
         <div class="preview-header">
           <span id="preview-title">Preview</span>
           <span id="preview-info" class="hint"></span>
+          <div class="preview-controls">
+            <button id="btn-zoom-out" class="btn small" title="Zoom out">−</button>
+            <span id="zoom-label" class="hint">100%</span>
+            <button id="btn-zoom-in" class="btn small" title="Zoom in">+</button>
+            <button id="btn-zoom-fit" class="btn small" title="Fit to view">Fit</button>
+            <label class="check-label"><input type="checkbox" id="chk-grid" checked /> Grid</label>
+            <label class="check-label"><input type="checkbox" id="chk-boxes" checked /> Collisions</label>
+          </div>
           <label class="loop-label">Loop
             <select id="loop-select">
               <option value="loop">Loop</option>
@@ -153,6 +164,12 @@ const statusFrames = $('#status-frames');
 const statusAnim = $('#status-anim');
 const statusMsg = $('#status-msg');
 const loopSelect = $<HTMLSelectElement>('#loop-select');
+const btnZoomIn = $<HTMLButtonElement>('#btn-zoom-in');
+const btnZoomOut = $<HTMLButtonElement>('#btn-zoom-out');
+const btnZoomFit = $<HTMLButtonElement>('#btn-zoom-fit');
+const zoomLabel = $('#zoom-label');
+const chkGrid = $<HTMLInputElement>('#chk-grid');
+const chkBoxes = $<HTMLInputElement>('#chk-boxes');
 const timeline = $<HTMLDivElement>('#timeline');
 const timelineTotal = $('#timeline-total');
 const toolSelect = $<HTMLButtonElement>('#tool-select');
@@ -791,8 +808,10 @@ function drawPreview() {
     ctx.fillText('Import frames to preview', maxW / 2, maxH / 2);
     return;
   }
-  const scale = Math.min(maxW / frame.width, maxH / frame.height, 8);
+  const fitScale = Math.min(maxW / frame.width, maxH / frame.height, 8);
+  const scale = Math.max(0.05, fitScale * zoom);
   viewScale = scale;
+  zoomLabel.textContent = `${Math.round(scale * 100)}%`;
   const w = Math.max(1, Math.round(frame.width * scale));
   const h = Math.max(1, Math.round(frame.height * scale));
   canvas.width = w * dpr; canvas.height = h * dpr;
@@ -807,8 +826,17 @@ function drawPreview() {
   ctx.imageSmoothingEnabled = scale < 2;
   ctx.drawImage(frame.image, 0, 0, w, h);
   ctx.setTransform(dpr * scale, 0, 0, dpr * scale, 0, 0);
+  // grid overlay (frame-space grid, 8px cells)
+  if (gridOn) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+    ctx.lineWidth = 1 / scale;
+    ctx.beginPath();
+    for (let gx = 0; gx <= frame.width; gx += 8) { ctx.moveTo(gx + 0.5, 0); ctx.lineTo(gx + 0.5, frame.height); }
+    for (let gy = 0; gy <= frame.height; gy += 8) { ctx.moveTo(0, gy + 0.5); ctx.lineTo(frame.width, gy + 0.5); }
+    ctx.stroke();
+  }
   // draw boxes
-  const boxes = boxesForFrame(state.boxes, frame.id);
+  const boxes = showBoxes ? boxesForFrame(state.boxes, frame.id) : [];
   for (const b of boxes) {
     const verts = boxVertices(b);
     const selected = b.id === state.selectedBoxId;
@@ -913,6 +941,17 @@ function stop() {
   btnStop.disabled = true;
   render();
 }
+
+btnZoomIn.addEventListener('click', () => { zoom = Math.min(8, zoom * 1.25); drawPreview(); });
+btnZoomOut.addEventListener('click', () => { zoom = Math.max(0.1, zoom / 1.25); drawPreview(); });
+btnZoomFit.addEventListener('click', () => { zoom = 1; drawPreview(); });
+chkGrid.addEventListener('change', () => { gridOn = chkGrid.checked; drawPreview(); });
+chkBoxes.addEventListener('change', () => { showBoxes = chkBoxes.checked; drawPreview(); });
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  zoom = Math.max(0.1, Math.min(8, zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+  drawPreview();
+}, { passive: false });
 
 btnPlay.addEventListener('click', () => (state.playing ? pause() : play()));
 btnStop.addEventListener('click', stop);

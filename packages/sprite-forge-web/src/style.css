@@ -30,7 +30,7 @@ body { margin: 0; font-family: system-ui, sans-serif; background: #14161a; color
 .icon-btn:hover { color: #ff6b6b; background: #2a2e37; }
 .preview-area { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .preview-header { display: flex; justify-content: space-between; padding: 0.6rem 1rem; border-bottom: 1px solid #2a2e37; font-size: 0.85rem; }
-.canvas-wrap { flex: 1; display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 1rem; }
+.canvas-wrap { flex: 1; display: flex; align-items: center; justify-content: center; overflow: auto; padding: 1rem; }
 #preview { border-radius: 8px; box-shadow: 0 4px 24px rgba(0,0,0,0.4); image-rendering: pixelated; }
 .statusbar { display: flex; gap: 1rem; padding: 0.5rem 1rem; border-top: 1px solid #2a2e37; font-size: 0.75rem; color: #8a8f9a; min-height: 2rem; align-items: center; }
 #status-msg { color: #ffd166; margin-left: auto; }
@@ -69,3 +69,7 @@ body { margin: 0; font-family: system-ui, sans-serif; background: #14161a; color
 .export-row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; font-size: 0.8rem; color: #c9cdd6; }
 .export-row.checkbox { justify-content: flex-start; gap: 0.4rem; }
 .export-row select { background: #1d2026; color: #e6e8ee; border: 1px solid #2a2e37; border-radius: 4px; padding: 0.2rem 0.3rem; }
+.preview-controls { display: flex; align-items: center; gap: 0.4rem; }
+.preview-controls .btn.small { padding: 0.2rem 0.5rem; }
+.check-label { display: flex; align-items: center; gap: 0.3rem; font-size: 0.75rem; color: #8a8f9a; cursor: pointer; }
+#zoom-label { min-width: 3.2rem; text-align: center; }
