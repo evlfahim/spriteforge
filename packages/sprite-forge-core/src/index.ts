@@ -15,6 +15,9 @@ export function createFrame(id: string, name: string, width: number, height: num
 export { createAnimation, addFrame, removeFrame, moveFrame, setFrameDuration, setLoopMode, totalDuration, sampleAnimation } from './animation';
 export type { Animation, AnimationFrame, LoopMode, PlaybackSample } from './animation';
 
+export { createRectBox, createPolygonBox, boxVertices, hitTest, serializeBoxes, deserializeBoxes, boxesForFrame } from './collision';
+export type { CollisionBox, CollisionShape, CollisionScope, Point } from './collision';
+
 export { trimFrame } from './trim';
 export type { TrimResult } from './trim';
 export { shelfPack, skylinePack } from './pack';
