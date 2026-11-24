@@ -8,9 +8,17 @@ import {
   moveFrame,
   setFrameDuration,
   setLoopMode,
+  createRectBox,
+  createPolygonBox,
+  boxVertices,
+  hitTest,
+  serializeBoxes,
+  boxesForFrame,
   type LoopMode,
+  type CollisionBox,
+  type Point,
 } from 'sprite-forge-core';
-import { createState, loadImageFile, type AppState, type LoadedFrame } from './state';
+import { createState, loadImageFile, uid, type AppState, type LoadedFrame } from './state';
 
 const app = document.getElementById('app');
 if (!app) throw new Error('Missing #app');
@@ -19,6 +27,18 @@ const state: AppState = createState();
 let rafId: number | null = null;
 let playStart = 0;
 let playOffset = 0;
+
+type Tool = 'select' | 'draw-rect' | 'draw-polygon';
+let tool: Tool = 'select';
+let polygonDraft: Point[] = [];
+let drag:
+  | { kind: 'move'; boxId: string; start: Point; orig: CollisionBox }
+  | { kind: 'resize'; boxId: string; corner: number; orig: CollisionBox }
+  | { kind: 'rotate'; boxId: string; startAngle: number; origRotation: number }
+  | { kind: 'draw-rect'; start: Point }
+  | null = null;
+
+let viewScale = 1;
 
 app.innerHTML = `
   <div class="app">
@@ -67,6 +87,26 @@ app.innerHTML = `
           <span id="status-msg"></span>
         </div>
       </main>
+      <aside class="collision-panel">
+        <div class="panel-title">Collision</div>
+        <div class="collision-tools">
+          <button id="tool-select" class="btn small tool-btn active">Select</button>
+          <button id="tool-rect" class="btn small tool-btn">Rect</button>
+          <button id="tool-polygon" class="btn small tool-btn">Polygon</button>
+        </div>
+        <label class="collision-scope">Scope
+          <select id="scope-select">
+            <option value="frame">Per-frame</option>
+            <option value="animation">Per-animation</option>
+          </select>
+        </label>
+        <div id="collision-list" class="collision-list"></div>
+        <div class="collision-actions">
+          <button id="btn-delete-box" class="btn small" disabled>Delete box</button>
+          <button id="btn-export-json" class="btn small">Copy JSON</button>
+        </div>
+        <div class="hint" style="padding:0 0.75rem">Rect: drag to draw, drag corners to resize, rotate handle to rotate. Polygon: click vertices, double-click to finish.</div>
+      </aside>
     </div>
   </div>`;
 
@@ -92,6 +132,13 @@ const statusMsg = $('#status-msg');
 const loopSelect = $<HTMLSelectElement>('#loop-select');
 const timeline = $<HTMLDivElement>('#timeline');
 const timelineTotal = $('#timeline-total');
+const toolSelect = $<HTMLButtonElement>('#tool-select');
+const toolRect = $<HTMLButtonElement>('#tool-rect');
+const toolPolygon = $<HTMLButtonElement>('#tool-polygon');
+const scopeSelect = $<HTMLSelectElement>('#scope-select');
+const collisionList = $<HTMLDivElement>('#collision-list');
+const btnDeleteBox = $<HTMLButtonElement>('#btn-delete-box');
+const btnExportJson = $<HTMLButtonElement>('#btn-export-json');
 
 function setStatus(msg: string) {
   statusMsg.textContent = msg;
@@ -100,6 +147,16 @@ function setStatus(msg: string) {
 
 function frameById(id: string): LoadedFrame | undefined {
   return state.frames.find((f) => f.id === id);
+}
+
+function currentFrame(): LoadedFrame | undefined {
+  if (state.playing && state.animation.frames.length) {
+    const sample = sampleAnimation(state.animation, performance.now() - playStart + playOffset);
+    const af = state.animation.frames[sample.frameIndex];
+    return af ? frameById(af.frameId) : undefined;
+  }
+  if (state.selectedFrameId) return frameById(state.selectedFrameId);
+  return state.frames[0];
 }
 
 async function addFiles(files: FileList | File[]) {
@@ -126,7 +183,9 @@ function removeFrame(id: string) {
   if (idx < 0) return;
   state.frames.splice(idx, 1);
   state.animation = { ...state.animation, frames: state.animation.frames.filter((f) => f.frameId !== id) };
+  state.boxes = state.boxes.filter((b) => b.scope !== 'frame' || b.frameId !== id);
   if (state.selectedFrameId === id) state.selectedFrameId = null;
+  if (state.selectedBoxId && !state.boxes.some((b) => b.id === state.selectedBoxId)) state.selectedBoxId = null;
   render();
 }
 
@@ -157,8 +216,239 @@ function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 }
 
+// ---------- collision editing ----------
+
+function currentBoxes(): CollisionBox[] {
+  const frame = currentFrame();
+  if (!frame) return [];
+  return boxesForFrame(state.boxes, frame.id);
+}
+
+function selectedBox(): CollisionBox | undefined {
+  return state.boxes.find((b) => b.id === state.selectedBoxId);
+}
+
+function updateBox(id: string, patch: Partial<CollisionBox>) {
+  state.boxes = state.boxes.map((b) => (b.id === id ? { ...b, ...patch } : b));
+}
+
+function canvasPos(e: MouseEvent | PointerEvent): Point {
+  const rect = canvas.getBoundingClientRect();
+  const x = (e.clientX - rect.left) / viewScale;
+  const y = (e.clientY - rect.top) / viewScale;
+  return { x, y };
+}
+
+function boxCenter(box: CollisionBox): Point {
+  if (box.shape === 'rect') return { x: (box.x ?? 0) + (box.width ?? 0) / 2, y: (box.y ?? 0) + (box.height ?? 0) / 2 };
+  const pts = box.points ?? [];
+  return { x: pts.reduce((s, p) => s + p.x, 0) / pts.length, y: pts.reduce((s, p) => s + p.y, 0) / pts.length };
+}
+
+function rotateHandlePos(box: CollisionBox): Point {
+  if (box.shape !== 'rect') return { x: 0, y: 0 };
+  const cx = (box.x ?? 0) + (box.width ?? 0) / 2;
+  const cy = (box.y ?? 0) + (box.height ?? 0) / 2;
+  const rot = ((box.rotation ?? 0) * Math.PI) / 180;
+  const dist = (box.height ?? 0) / 2 + 18;
+  return { x: cx - Math.sin(rot) * dist, y: cy - Math.cos(rot) * dist };
+}
+
+function cornerHandlePos(box: CollisionBox, corner: number): Point {
+  const verts = boxVertices(box);
+  return verts[corner] ?? { x: 0, y: 0 };
+}
+
+function hitHandle(p: Point, box: CollisionBox): 'rotate' | number | null {
+  if (box.shape !== 'rect') return null;
+  const rh = rotateHandlePos(box);
+  if (Math.hypot(p.x - rh.x, p.y - rh.y) < 8) return 'rotate';
+  for (let i = 0; i < 4; i++) {
+    const c = cornerHandlePos(box, i);
+    if (Math.hypot(p.x - c.x, p.y - c.y) < 8) return i;
+  }
+  return null;
+}
+
+function setTool(t: Tool) {
+  tool = t;
+  polygonDraft = [];
+  drag = null;
+  toolSelect.classList.toggle('active', t === 'select');
+  toolRect.classList.toggle('active', t === 'draw-rect');
+  toolPolygon.classList.toggle('active', t === 'draw-polygon');
+  canvas.style.cursor = t === 'select' ? 'default' : 'crosshair';
+  drawPreview();
+}
+
+function commitRect(start: Point, end: Point) {
+  const frame = currentFrame();
+  if (!frame) return;
+  const x = Math.min(start.x, end.x);
+  const y = Math.min(start.y, end.y);
+  const w = Math.abs(end.x - start.x);
+  const h = Math.abs(end.y - start.y);
+  if (w < 2 || h < 2) return;
+  const scope = scopeSelect.value === 'animation' ? 'animation' : 'frame';
+  const box = createRectBox(uid('box'), x, y, w, h, scope, scope === 'frame' ? frame.id : undefined, 0);
+  state.boxes.push(box);
+  state.selectedBoxId = box.id;
+  setStatus('Rect box added');
+  render();
+}
+
+function commitPolygon() {
+  const frame = currentFrame();
+  if (!frame || polygonDraft.length < 3) { polygonDraft = []; drawPreview(); return; }
+  const scope = scopeSelect.value === 'animation' ? 'animation' : 'frame';
+  const box = createPolygonBox(uid('box'), polygonDraft, scope, scope === 'frame' ? frame.id : undefined);
+  state.boxes.push(box);
+  state.selectedBoxId = box.id;
+  polygonDraft = [];
+  setStatus('Polygon box added');
+  render();
+}
+
+function onCanvasMouseDown(e: MouseEvent) {
+  const frame = currentFrame();
+  if (!frame) return;
+  const p = canvasPos(e);
+  if (tool === 'draw-rect') {
+    drag = { kind: 'draw-rect', start: p };
+    return;
+  }
+  if (tool === 'draw-polygon') {
+    polygonDraft.push(p);
+    drawPreview();
+    return;
+  }
+  // select tool
+  const boxes = currentBoxes();
+  const sel = selectedBox();
+  if (sel && boxes.some((b) => b.id === sel.id)) {
+    const handle = hitHandle(p, sel);
+    if (handle === 'rotate') {
+      const c = boxCenter(sel);
+      drag = { kind: 'rotate', boxId: sel.id, startAngle: Math.atan2(p.y - c.y, p.x - c.x), origRotation: sel.rotation ?? 0 };
+      return;
+    }
+    if (typeof handle === 'number') {
+      drag = { kind: 'resize', boxId: sel.id, corner: handle, orig: JSON.parse(JSON.stringify(sel)) as CollisionBox };
+      return;
+    }
+  }
+  // hit test topmost (last drawn) first
+  for (let i = boxes.length - 1; i >= 0; i--) {
+    const b = boxes[i]!;
+    if (hitTest(b, p)) {
+      state.selectedBoxId = b.id;
+      drag = { kind: 'move', boxId: b.id, start: p, orig: JSON.parse(JSON.stringify(b)) as CollisionBox };
+      render();
+      return;
+    }
+  }
+  state.selectedBoxId = null;
+  render();
+}
+
+function onCanvasMouseMove(e: MouseEvent) {
+  const d = drag;
+  if (!d) return;
+  const p = canvasPos(e);
+  if (d.kind === 'draw-rect') {
+    // live preview handled in drawPreview via drag
+    drawPreview();
+    return;
+  }
+  if (d.kind === 'move') {
+    const dx = p.x - d.start.x;
+    const dy = p.y - d.start.y;
+    const orig = d.orig;
+    if (orig.shape === 'rect') {
+      updateBox(d.boxId, { x: (orig.x ?? 0) + dx, y: (orig.y ?? 0) + dy });
+    } else {
+      updateBox(d.boxId, { points: (orig.points ?? []).map((pt) => ({ x: pt.x + dx, y: pt.y + dy })) });
+    }
+    drawPreview();
+    return;
+  }
+  if (d.kind === 'resize') {
+    const orig = d.orig;
+    if (orig.shape !== 'rect') return;
+    const x = orig.x ?? 0; const y = orig.y ?? 0; const w = orig.width ?? 0; const h = orig.height ?? 0;
+    const cx = x + w / 2; const cy = y + h / 2;
+    const rot = ((orig.rotation ?? 0) * Math.PI) / 180;
+    // convert pointer to unrotated local space
+    const dx = p.x - cx; const dy = p.y - cy;
+    const lx = dx * Math.cos(-rot) - dy * Math.sin(-rot);
+    const ly = dx * Math.sin(-rot) + dy * Math.cos(-rot);
+    const local = { x: lx + w / 2, y: ly + h / 2 }; // relative to top-left
+    let nx = x; let ny = y; let nw: number; let nh: number;
+    const corner = d.corner;
+    if (corner === 0) { // top-left
+      nx = Math.min(x + local.x, x + w - 2);
+      ny = Math.min(y + local.y, y + h - 2);
+      nw = x + w - nx; nh = y + h - ny;
+    } else if (corner === 1) { // top-right
+      ny = Math.min(y + local.y, y + h - 2);
+      nw = Math.max(2, local.x);
+      nh = y + h - ny;
+    } else if (corner === 2) { // bottom-right
+      nw = Math.max(2, local.x);
+      nh = Math.max(2, local.y);
+    } else { // bottom-left
+      nx = Math.min(x + local.x, x + w - 2);
+      nw = x + w - nx;
+      nh = Math.max(2, local.y);
+    }
+    updateBox(d.boxId, { x: nx, y: ny, width: nw, height: nh });
+    drawPreview();
+    return;
+  }
+  if (d.kind === 'rotate') {
+    const box = state.boxes.find((b) => b.id === d!.boxId);
+    if (!box) return;
+    const c = boxCenter(box);
+    const ang = Math.atan2(p.y - c.y, p.x - c.x);
+    const deg = d.origRotation + ((ang - d.startAngle) * 180) / Math.PI;
+    updateBox(d.boxId, { rotation: Math.round(deg * 10) / 10 });
+    drawPreview();
+  }
+}
+
+function onCanvasMouseUp(e: MouseEvent) {
+  if (!drag) return;
+  const p = canvasPos(e);
+  if (drag.kind === 'draw-rect') {
+    commitRect(drag.start, p);
+  }
+  drag = null;
+  render();
+}
+
+function onCanvasDblClick() {
+  if (tool === 'draw-polygon') commitPolygon();
+}
+
+function deleteSelectedBox() {
+  if (!state.selectedBoxId) return;
+  state.boxes = state.boxes.filter((b) => b.id !== state.selectedBoxId);
+  state.selectedBoxId = null;
+  render();
+}
+
+function exportJson() {
+  const json = JSON.stringify(serializeBoxes(state.boxes), null, 2);
+  navigator.clipboard?.writeText(json).then(
+    () => setStatus('Collision JSON copied to clipboard'),
+    () => setStatus('Clipboard unavailable — see console'),
+  );
+  console.log(json);
+}
+
+// ---------- rendering ----------
+
 function render() {
-  // frame list
   frameList.innerHTML = '';
   state.frames.forEach((f, i) => {
     const li = document.createElement('li');
@@ -188,6 +478,7 @@ function render() {
   loopSelect.disabled = state.animation.frames.length === 0;
   previewTitle.textContent = state.selectedFrameId ? `Frame: ${frameById(state.selectedFrameId)?.name ?? ''}` : 'Preview';
   renderTimeline();
+  renderCollisionList();
   drawPreview();
 }
 
@@ -250,24 +541,43 @@ function renderTimeline() {
   });
 }
 
+function renderCollisionList() {
+  collisionList.innerHTML = '';
+  const frame = currentFrame();
+  const boxes = frame ? boxesForFrame(state.boxes, frame.id) : [];
+  if (boxes.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'collision-empty';
+    empty.textContent = 'No collision boxes';
+    collisionList.appendChild(empty);
+  } else {
+    boxes.forEach((b) => {
+      const item = document.createElement('button');
+      item.className = 'collision-item' + (state.selectedBoxId === b.id ? ' selected' : '');
+      const label = b.shape === 'rect'
+        ? `Rect ${Math.round(b.width ?? 0)}×${Math.round(b.height ?? 0)}${b.rotation ? ` · ${Math.round(b.rotation)}°` : ''}`
+        : `Polygon (${(b.points ?? []).length} pts)`;
+      item.innerHTML = `<span>${escapeHtml(label)}</span><span class="collision-scope-tag">${b.scope === 'frame' ? 'frame' : 'anim'}</span>`;
+      item.addEventListener('click', () => { state.selectedBoxId = b.id; render(); });
+      collisionList.appendChild(item);
+    });
+  }
+  btnDeleteBox.disabled = !state.selectedBoxId;
+  btnExportJson.disabled = state.boxes.length === 0;
+}
+
 function drawPreview() {
   const dpr = window.devicePixelRatio || 1;
   const wrap = canvas.parentElement!;
   const maxW = Math.max(200, wrap.clientWidth - 32);
   const maxH = Math.max(200, wrap.clientHeight - 32);
-  let frame: LoadedFrame | undefined;
+  const frame = currentFrame();
   let info = '';
   if (state.playing && state.animation.frames.length) {
     const sample = sampleAnimation(state.animation, performance.now() - playStart + playOffset);
-    const af = state.animation.frames[sample.frameIndex];
-    frame = af ? frameById(af.frameId) : undefined;
     info = `frame ${sample.frameIndex + 1}/${state.animation.frames.length} · ${Math.round(sample.elapsedInFrame)}ms`;
-  } else if (state.selectedFrameId) {
-    frame = frameById(state.selectedFrameId);
-    info = frame ? `${frame.width}×${frame.height}` : '';
-  } else if (state.frames.length) {
-    frame = state.frames[0];
-    info = frame ? `${frame.width}×${frame.height}` : '';
+  } else if (frame) {
+    info = `${frame.width}×${frame.height}`;
   }
   previewInfo.textContent = info;
   if (!frame) {
@@ -283,6 +593,7 @@ function drawPreview() {
     return;
   }
   const scale = Math.min(maxW / frame.width, maxH / frame.height, 8);
+  viewScale = scale;
   const w = Math.max(1, Math.round(frame.width * scale));
   const h = Math.max(1, Math.round(frame.height * scale));
   canvas.width = w * dpr; canvas.height = h * dpr;
@@ -296,6 +607,77 @@ function drawPreview() {
   }
   ctx.imageSmoothingEnabled = scale < 2;
   ctx.drawImage(frame.image, 0, 0, w, h);
+  ctx.setTransform(dpr * scale, 0, 0, dpr * scale, 0, 0);
+  // draw boxes
+  const boxes = boxesForFrame(state.boxes, frame.id);
+  for (const b of boxes) {
+    const verts = boxVertices(b);
+    const selected = b.id === state.selectedBoxId;
+    ctx.beginPath();
+    verts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    ctx.closePath();
+    ctx.fillStyle = selected ? 'rgba(47,111,237,0.25)' : 'rgba(255,209,102,0.15)';
+    ctx.fill();
+    ctx.strokeStyle = selected ? '#2f6fed' : '#ffd166';
+    ctx.lineWidth = 1.5 / scale;
+    ctx.stroke();
+    if (selected) {
+      // handles
+      ctx.fillStyle = '#fff';
+      ctx.strokeStyle = '#2f6fed';
+      ctx.lineWidth = 1 / scale;
+      for (let i = 0; i < verts.length; i++) {
+        const v = verts[i]!;
+        ctx.beginPath();
+        ctx.arc(v.x, v.y, 4 / scale, 0, Math.PI * 2);
+        ctx.fill(); ctx.stroke();
+      }
+      if (b.shape === 'rect') {
+        const rh = rotateHandlePos(b);
+        const c = boxCenter(b);
+        ctx.beginPath();
+        ctx.moveTo(c.x, c.y);
+        ctx.lineTo(rh.x, rh.y);
+        ctx.strokeStyle = '#2f6fed';
+        ctx.lineWidth = 1 / scale;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(rh.x, rh.y, 5 / scale, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffd166';
+        ctx.fill(); ctx.stroke();
+      }
+    }
+  }
+  // polygon draft
+  if (polygonDraft.length) {
+    ctx.beginPath();
+    polygonDraft.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    ctx.strokeStyle = '#4ade80';
+    ctx.lineWidth = 1.5 / scale;
+    ctx.stroke();
+    polygonDraft.forEach((p) => {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 3 / scale, 0, Math.PI * 2);
+      ctx.fillStyle = '#4ade80';
+      ctx.fill();
+    });
+  }
+  // live rect draw preview
+  if (drag?.kind === 'draw-rect') {
+    // store last pointer in drag via closure: use a temp variable
+    const last = (drag as { last?: Point }).last;
+    if (last) {
+      const x = Math.min(drag.start.x, last.x);
+      const y = Math.min(drag.start.y, last.y);
+      const w = Math.abs(last.x - drag.start.x);
+      const h = Math.abs(last.y - drag.start.y);
+      ctx.strokeStyle = '#4ade80';
+      ctx.lineWidth = 1.5 / scale;
+      ctx.strokeRect(x, y, w, h);
+      ctx.fillStyle = 'rgba(74,222,128,0.15)';
+      ctx.fillRect(x, y, w, h);
+    }
+  }
 }
 
 function tick() {
@@ -336,6 +718,21 @@ function stop() {
 btnPlay.addEventListener('click', () => (state.playing ? pause() : play()));
 btnStop.addEventListener('click', stop);
 loopSelect.addEventListener('change', () => setLoop(loopSelect.value as LoopMode));
+
+toolSelect.addEventListener('click', () => setTool('select'));
+toolRect.addEventListener('click', () => setTool('draw-rect'));
+toolPolygon.addEventListener('click', () => setTool('draw-polygon'));
+btnDeleteBox.addEventListener('click', deleteSelectedBox);
+btnExportJson.addEventListener('click', exportJson);
+
+canvas.addEventListener('mousedown', onCanvasMouseDown);
+canvas.addEventListener('mousemove', (e) => {
+  if (drag?.kind === 'draw-rect') (drag as { last?: Point }).last = canvasPos(e);
+  onCanvasMouseMove(e);
+});
+canvas.addEventListener('mouseup', onCanvasMouseUp);
+canvas.addEventListener('mouseleave', () => { if (drag?.kind === 'draw-rect') { drag = null; render(); } });
+canvas.addEventListener('dblclick', onCanvasDblClick);
 
 dropzone.addEventListener('click', () => fileInput.click());
 fileInput.addEventListener('change', () => {

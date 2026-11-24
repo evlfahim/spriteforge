@@ -49,3 +49,18 @@ body { margin: 0; font-family: system-ui, sans-serif; background: #14161a; color
 .timeline-controls { display: flex; gap: 0.1rem; }
 .timeline-controls .icon-btn { font-size: 0.9rem; padding: 0.1rem 0.3rem; }
 .timeline-controls .icon-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+.workspace { grid-template-columns: 300px 1fr 260px; }
+.collision-panel { border-left: 1px solid #2a2e37; background: #181b21; display: flex; flex-direction: column; min-height: 0; }
+.collision-tools { display: flex; gap: 0.4rem; padding: 0.6rem 0.75rem; }
+.btn.small { font-size: 0.75rem; padding: 0.35rem 0.6rem; }
+.tool-btn.active { background: #2f6fed; border-color: #2f6fed; }
+.collision-scope { display: flex; align-items: center; gap: 0.4rem; padding: 0 0.75rem 0.5rem; font-size: 0.8rem; color: #8a8f9a; }
+.collision-scope select { background: #2a2e37; color: #e6e8eb; border: 1px solid #3a3f4a; border-radius: 6px; padding: 0.3rem 0.5rem; font-size: 0.8rem; }
+.collision-list { flex: 1; overflow-y: auto; padding: 0.25rem 0.5rem; display: flex; flex-direction: column; gap: 0.3rem; }
+.collision-empty { color: #5a5f6a; font-size: 0.75rem; text-align: center; padding: 1rem 0; }
+.collision-item { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; background: #22262e; border: 1px solid #2a2e37; border-radius: 6px; padding: 0.4rem 0.5rem; color: #e6e8eb; font-size: 0.75rem; cursor: pointer; text-align: left; }
+.collision-item:hover { background: #2a2e37; }
+.collision-item.selected { border-color: #2f6fed; background: #232c3d; }
+.collision-scope-tag { font-size: 0.65rem; color: #8a8f9a; text-transform: uppercase; letter-spacing: 0.05em; }
+.collision-actions { display: flex; gap: 0.4rem; padding: 0.6rem 0.75rem; border-top: 1px solid #2a2e37; }
+.collision-actions .btn { flex: 1; }

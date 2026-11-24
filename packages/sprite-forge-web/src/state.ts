@@ -1,4 +1,4 @@
-import { createAnimation, type Animation } from 'sprite-forge-core';
+import { createAnimation, type Animation, type CollisionBox } from 'sprite-forge-core';
 
 export interface LoadedFrame {
   id: string;
@@ -11,7 +11,9 @@ export interface LoadedFrame {
 export interface AppState {
   frames: LoadedFrame[];
   animation: Animation;
+  boxes: CollisionBox[];
   selectedFrameId: string | null;
+  selectedBoxId: string | null;
   playing: boolean;
 }
 
@@ -22,7 +24,14 @@ export function uid(prefix: string): string {
 }
 
 export function createState(): AppState {
-  return { frames: [], animation: createAnimation('anim-main', 'Main', 'loop'), selectedFrameId: null, playing: false };
+  return {
+    frames: [],
+    animation: createAnimation('anim-main', 'Main', 'loop'),
+    boxes: [],
+    selectedFrameId: null,
+    selectedBoxId: null,
+    playing: false,
+  };
 }
 
 export function loadImageFile(file: File): Promise<LoadedFrame> {
