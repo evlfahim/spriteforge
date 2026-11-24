@@ -38,7 +38,7 @@ Keep all logic (packing, animation sequencing, collision editing math, PNG/JSON 
 - [x] 3. Implement animation sequencer model (frames, durations, loop modes) in core with tests
 - [x] 4. Implement collision box model (rect/polygon, per-frame or per-animation) with hit-test/serialization tests
 - [x] 5. Build web UI: frame import (drag-drop), frame list, and live preview canvas with playback
-- [ ] 6. Build animation timeline UI: reorder, set durations, loop mode, preview
+- [x] 6. Build animation timeline UI: reorder, set durations, loop mode, preview
 - [ ] 7. Build visual collision box editor on canvas: draw/resize/rotate, per-frame editing, JSON serialization
 - [ ] 8. Implement PNG export (canvas render + optional palette quantization) and JSON config export in core with snapshot tests
 - [ ] 9. Add pixel-ratio export (1x/2x/3x) and sheet optimization toggles with tests

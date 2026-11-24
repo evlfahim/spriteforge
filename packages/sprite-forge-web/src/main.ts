@@ -1,5 +1,15 @@
 import './style.css';
-import { CORE_VERSION, sampleAnimation, totalDuration } from 'sprite-forge-core';
+import {
+  CORE_VERSION,
+  sampleAnimation,
+  totalDuration,
+  addFrame,
+  removeFrame as animRemoveFrame,
+  moveFrame,
+  setFrameDuration,
+  setLoopMode,
+  type LoopMode,
+} from 'sprite-forge-core';
 import { createState, loadImageFile, type AppState, type LoadedFrame } from './state';
 
 const app = document.getElementById('app');
@@ -33,9 +43,23 @@ app.innerHTML = `
         <div class="preview-header">
           <span id="preview-title">Preview</span>
           <span id="preview-info" class="hint"></span>
+          <label class="loop-label">Loop
+            <select id="loop-select">
+              <option value="loop">Loop</option>
+              <option value="pingpong">Ping-pong</option>
+              <option value="once">Once</option>
+            </select>
+          </label>
         </div>
         <div class="canvas-wrap">
           <canvas id="preview" width="256" height="256"></canvas>
+        </div>
+        <div class="timeline-wrap">
+          <div class="timeline-header">
+            <span class="panel-title" style="border:none;padding:0">Timeline</span>
+            <span id="timeline-total" class="hint"></span>
+          </div>
+          <div id="timeline" class="timeline"></div>
         </div>
         <div class="statusbar">
           <span id="status-frames">0 frames</span>
@@ -65,6 +89,9 @@ const previewInfo = $('#preview-info');
 const statusFrames = $('#status-frames');
 const statusAnim = $('#status-anim');
 const statusMsg = $('#status-msg');
+const loopSelect = $<HTMLSelectElement>('#loop-select');
+const timeline = $<HTMLDivElement>('#timeline');
+const timelineTotal = $('#timeline-total');
 
 function setStatus(msg: string) {
   statusMsg.textContent = msg;
@@ -82,7 +109,7 @@ async function addFiles(files: FileList | File[]) {
     try {
       const frame = await loadImageFile(file);
       state.frames.push(frame);
-      state.animation = { ...state.animation, frames: [...state.animation.frames, { frameId: frame.id, duration: 100 }] };
+      state.animation = addFrame(state.animation, frame.id, 100);
       added++;
     } catch (err) {
       setStatus(err instanceof Error ? err.message : String(err));
@@ -101,6 +128,33 @@ function removeFrame(id: string) {
   state.animation = { ...state.animation, frames: state.animation.frames.filter((f) => f.frameId !== id) };
   if (state.selectedFrameId === id) state.selectedFrameId = null;
   render();
+}
+
+function removeTimelineFrame(index: number) {
+  state.animation = animRemoveFrame(state.animation, index);
+  render();
+}
+
+function moveTimelineFrame(index: number, dir: -1 | 1) {
+  const to = index + dir;
+  if (to < 0 || to >= state.animation.frames.length) return;
+  state.animation = moveFrame(state.animation, index, to);
+  render();
+}
+
+function setDuration(index: number, duration: number) {
+  if (!Number.isFinite(duration) || duration <= 0) return;
+  state.animation = setFrameDuration(state.animation, index, Math.round(duration));
+  render();
+}
+
+function setLoop(loop: LoopMode) {
+  state.animation = setLoopMode(state.animation, loop);
+  render();
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 }
 
 function render() {
@@ -130,12 +184,70 @@ function render() {
   statusAnim.textContent = state.animation.frames.length ? `Animation: ${state.animation.frames.length} frames · ${total} ms · ${state.animation.loop}` : 'Animation: empty';
   btnPlay.disabled = state.animation.frames.length === 0;
   btnStop.disabled = !state.playing;
+  loopSelect.value = state.animation.loop;
+  loopSelect.disabled = state.animation.frames.length === 0;
   previewTitle.textContent = state.selectedFrameId ? `Frame: ${frameById(state.selectedFrameId)?.name ?? ''}` : 'Preview';
+  renderTimeline();
   drawPreview();
 }
 
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+function renderTimeline() {
+  timeline.innerHTML = '';
+  const total = totalDuration(state.animation);
+  timelineTotal.textContent = state.animation.frames.length ? `${state.animation.frames.length} frames · ${total} ms` : 'empty';
+  if (state.animation.frames.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'timeline-empty';
+    empty.textContent = 'Import frames to build the timeline';
+    timeline.appendChild(empty);
+    return;
+  }
+  state.animation.frames.forEach((af, i) => {
+    const frame = frameById(af.frameId);
+    const chip = document.createElement('div');
+    chip.className = 'timeline-chip' + (state.selectedFrameId === af.frameId ? ' selected' : '');
+    const thumb = document.createElement('img');
+    if (frame) { thumb.src = frame.image.src; thumb.alt = frame.name; }
+    else { thumb.className = 'timeline-missing'; thumb.alt = 'missing'; }
+    const idx = document.createElement('span');
+    idx.className = 'timeline-idx';
+    idx.textContent = String(i + 1);
+    const dur = document.createElement('input');
+    dur.type = 'number';
+    dur.min = '1';
+    dur.step = '10';
+    dur.value = String(af.duration);
+    dur.title = 'Duration (ms)';
+    dur.className = 'timeline-dur';
+    dur.addEventListener('change', () => setDuration(i, Number(dur.value)));
+    const controls = document.createElement('div');
+    controls.className = 'timeline-controls';
+    const up = document.createElement('button');
+    up.className = 'icon-btn';
+    up.textContent = '‹';
+    up.title = 'Move earlier';
+    up.disabled = i === 0;
+    up.addEventListener('click', () => moveTimelineFrame(i, -1));
+    const down = document.createElement('button');
+    down.className = 'icon-btn';
+    down.textContent = '›';
+    down.title = 'Move later';
+    down.disabled = i === state.animation.frames.length - 1;
+    down.addEventListener('click', () => moveTimelineFrame(i, 1));
+    const del = document.createElement('button');
+    del.className = 'icon-btn';
+    del.textContent = '×';
+    del.title = 'Remove from timeline';
+    del.addEventListener('click', () => removeTimelineFrame(i));
+    controls.append(up, down, del);
+    chip.append(idx, thumb, dur, controls);
+    chip.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).tagName === 'INPUT' || (e.target as HTMLElement).tagName === 'BUTTON') return;
+      state.selectedFrameId = af.frameId;
+      render();
+    });
+    timeline.appendChild(chip);
+  });
 }
 
 function drawPreview() {
@@ -143,7 +255,6 @@ function drawPreview() {
   const wrap = canvas.parentElement!;
   const maxW = Math.max(200, wrap.clientWidth - 32);
   const maxH = Math.max(200, wrap.clientHeight - 32);
-  // Determine source frame
   let frame: LoadedFrame | undefined;
   let info = '';
   if (state.playing && state.animation.frames.length) {
@@ -176,7 +287,6 @@ function drawPreview() {
   const h = Math.max(1, Math.round(frame.height * scale));
   canvas.width = w * dpr; canvas.height = h * dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  // checkerboard
   const cell = 8;
   for (let y = 0; y < h; y += cell) {
     for (let x = 0; x < w; x += cell) {
@@ -225,6 +335,7 @@ function stop() {
 
 btnPlay.addEventListener('click', () => (state.playing ? pause() : play()));
 btnStop.addEventListener('click', stop);
+loopSelect.addEventListener('change', () => setLoop(loopSelect.value as LoopMode));
 
 dropzone.addEventListener('click', () => fileInput.click());
 fileInput.addEventListener('change', () => {
