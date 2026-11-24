@@ -12,6 +12,9 @@ export function createFrame(id: string, name: string, width: number, height: num
   return { id, name, width, height };
 }
 
+export { createAnimation, addFrame, removeFrame, moveFrame, setFrameDuration, setLoopMode, totalDuration, sampleAnimation } from './animation';
+export type { Animation, AnimationFrame, LoopMode, PlaybackSample } from './animation';
+
 export { trimFrame } from './trim';
 export type { TrimResult } from './trim';
 export { shelfPack, skylinePack } from './pack';
