@@ -129,8 +129,8 @@ function zlibEncode(data: Uint8Array): Uint8Array {
     const isFinal = end >= data.length;
     const header = new Uint8Array(5);
     header[0] = isFinal ? 0x01 : 0x00;
-    new DataView(header.buffer).setUint16(1, chunk.length);
-    new DataView(header.buffer).setUint16(3, ~chunk.length & 0xffff);
+    new DataView(header.buffer).setUint16(1, chunk.length, true);
+    new DataView(header.buffer).setUint16(3, ~chunk.length & 0xffff, true);
     blocks.push(header, chunk);
     offset = end;
   } while (offset < data.length);

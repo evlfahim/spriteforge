@@ -1,0 +1,19 @@
+{
+  "name": "example",
+  "frames": [
+    { "id": "idle", "file": "frames/idle.png" },
+    { "id": "walk", "file": "frames/walk.png" }
+  ],
+  "animation": {
+    "name": "Main",
+    "loop": "loop",
+    "frames": [
+      { "frameId": "idle", "duration": 120 },
+      { "frameId": "walk", "duration": 80 }
+    ]
+  },
+  "boxes": [
+    { "id": "box-1", "shape": "rect", "scope": "frame", "frameId": "idle", "x": 1, "y": 1, "width": 6, "height": 6 }
+  ],
+  "options": { "pack": "shelf", "padding": 2, "pixelRatio": 1, "outDir": "out" }
+}
