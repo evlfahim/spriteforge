@@ -46,4 +46,4 @@ Keep all logic (packing, animation sequencing, collision editing math, PNG/JSON 
 - [x] 11. Add CLI: sprite-forge build <project.json> producing PNG + JSON, with integration test
 - [x] 12. Add live preview grid/zoom and collision overlay rendering
 - [x] 13. Polish UI (dark theme, toolbar, status bar) and add keyboard shortcuts
-- [ ] 14. Write README: how to run web app and CLI, how to use core as a plugin, and how to package the plugin adapter
+- [x] 14. Write README: how to run web app and CLI, how to use core as a plugin, and how to package the plugin adapter
