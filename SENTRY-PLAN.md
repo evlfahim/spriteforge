@@ -34,7 +34,7 @@ Keep all logic (packing, animation sequencing, collision editing math, PNG/JSON 
 ## Steps
 
 - [x] 1. Scaffold pnpm workspace with sprite-forge-core (pure TS), sprite-forge-web (Vite+TS), sprite-forge-cli (Node), and vitest; add lint/format config
-- [ ] 2. Write core tests for frame trimming and shelf/skyline packing; implement packer with unit tests
+- [x] 2. Write core tests for frame trimming and shelf/skyline packing; implement packer with unit tests
 - [ ] 3. Implement animation sequencer model (frames, durations, loop modes) in core with tests
 - [ ] 4. Implement collision box model (rect/polygon, per-frame or per-animation) with hit-test/serialization tests
 - [ ] 5. Build web UI: frame import (drag-drop), frame list, and live preview canvas with playback

@@ -11,3 +11,8 @@ export function createFrame(id: string, name: string, width: number, height: num
   if (width <= 0 || height <= 0) throw new Error('Frame dimensions must be positive');
   return { id, name, width, height };
 }
+
+export { trimFrame } from './trim';
+export type { TrimResult } from './trim';
+export { shelfPack, skylinePack } from './pack';
+export type { PackInput, PackedFrame, PackResult, PackOptions } from './pack';
