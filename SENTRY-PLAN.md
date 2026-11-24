@@ -5,12 +5,14 @@
 Task: SpriteForge: Browser-based sprite sheet generator and animation sequencer for web games that exports optimized PNGs and JSON configs with visual collision box editing, filling the gap between heavy engines and manual asset prep. #web #game _(idea from Jarvis)_
 
 ## Why it is better than what exists
+
 - Stitches: modern, no jQuery/Bootstrap legacy stack, adds animation sequencing and collision editing instead of static sheets
 - node-spritesheet: runs fully in the browser with no ImageMagick dependency, exports game-ready JSON configs
 - Photoshop-frame-based generators: no Photoshop required, works with drag-and-drop frame import
 - Unity runtime sprite sheet tools: engine-agnostic export for any web game
 
 ## Features
+
 - Drag-and-drop frame import (PNG/WebP) with auto-slicing and trimming
 - Animation timeline sequencer: add frames, set per-frame durations, loop/ping-pong modes
 - Visual collision box editor: draw/resize/rotate rectangles and polygons per frame or per animation
@@ -22,13 +24,16 @@ Task: SpriteForge: Browser-based sprite sheet generator and animation sequencer 
 - CLI mode for batch builds from a project file
 
 ## Stack
+
 TypeScript + Vite + vanilla TypeScript frontend (Canvas 2D), with a framework-agnostic core package (sprite-forge-core) and Node CLI; no paid services, no ImageMagick
 
 ## Becoming a plugin
+
 Keep all logic (packing, animation sequencing, collision editing math, PNG/JSON export) in the framework-agnostic sprite-forge-core package with pure functions and no DOM dependencies; the web UI and CLI are thin shells over it. To ship as a plugin, wrap core in a small adapter (e.g., a VS Code/Figma-style extension or a game-engine asset plugin) that calls core's pack/export API and renders via the host's canvas or DOM.
 
 ## Steps
-- [ ] 1. Scaffold pnpm workspace with sprite-forge-core (pure TS), sprite-forge-web (Vite+TS), sprite-forge-cli (Node), and vitest; add lint/format config
+
+- [x] 1. Scaffold pnpm workspace with sprite-forge-core (pure TS), sprite-forge-web (Vite+TS), sprite-forge-cli (Node), and vitest; add lint/format config
 - [ ] 2. Write core tests for frame trimming and shelf/skyline packing; implement packer with unit tests
 - [ ] 3. Implement animation sequencer model (frames, durations, loop modes) in core with tests
 - [ ] 4. Implement collision box model (rect/polygon, per-frame or per-animation) with hit-test/serialization tests
