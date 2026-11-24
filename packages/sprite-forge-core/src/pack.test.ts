@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { shelfPack, skylinePack } from './pack';
+import { shelfPack, skylinePack } from './pack.js';
 
 const frames = [
   { id: 'a', width: 10, height: 10 },

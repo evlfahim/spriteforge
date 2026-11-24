@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   createRectBox, createPolygonBox, boxVertices, hitTest,
   serializeBoxes, deserializeBoxes, boxesForFrame,
-} from './collision';
+} from './collision.js';
 
 describe('collision boxes', () => {
   it('creates rect boxes and hit-tests points', () => {

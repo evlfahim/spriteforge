@@ -1,0 +1,78 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`buildExportConfig > builds PixiJS/Phaser-style config with snapshot 1`] = `
+{
+  "animations": [
+    {
+      "boxes": [
+        {
+          "id": "b2",
+          "points": [
+            {
+              "x": 0,
+              "y": 0,
+            },
+            {
+              "x": 4,
+              "y": 0,
+            },
+            {
+              "x": 4,
+              "y": 4,
+            },
+          ],
+          "scope": "animation",
+          "shape": "polygon",
+        },
+      ],
+      "duration": 200,
+      "frames": [
+        {
+          "duration": 120,
+          "frame": "f1",
+        },
+        {
+          "duration": 80,
+          "frame": "f2",
+        },
+      ],
+      "loop": "loop",
+      "name": "walk",
+    },
+  ],
+  "frames": {
+    "f1": {
+      "boxes": [
+        {
+          "frameId": "f1",
+          "height": 4,
+          "id": "b1",
+          "scope": "frame",
+          "shape": "rect",
+          "width": 4,
+          "x": 0,
+          "y": 0,
+        },
+      ],
+      "height": 4,
+      "width": 4,
+      "x": 0,
+      "y": 0,
+    },
+    "f2": {
+      "boxes": [],
+      "height": 4,
+      "width": 4,
+      "x": 0,
+      "y": 4,
+    },
+  },
+  "name": "hero",
+  "sheet": {
+    "height": 8,
+    "image": "hero.png",
+    "width": 4,
+  },
+  "version": 1,
+}
+`;

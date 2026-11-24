@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { trimFrame } from './trim';
+import { trimFrame } from './trim.js';
 
 function makePixels(w: number, h: number, rects: { x: number; y: number; w: number; h: number }[]) {
   const px = new Uint8Array(w * h * 4);

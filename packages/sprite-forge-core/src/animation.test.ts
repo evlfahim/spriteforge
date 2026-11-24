@@ -8,7 +8,7 @@ import {
   setFrameDuration,
   setLoopMode,
   totalDuration,
-} from './animation';
+} from './animation.js';
 
 function makeAnim() {
   let a = createAnimation('a1', 'walk', 'loop');
