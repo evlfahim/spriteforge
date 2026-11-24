@@ -19,10 +19,11 @@ import {
   serializeBoxes,
   boxesForFrame,
   type LoopMode,
+  type Animation,
   type CollisionBox,
   type Point,
 } from 'sprite-forge-core';
-import { createState, loadImageFile, uid, type AppState, type LoadedFrame } from './state';
+import { createState, loadImageFile, uid, serializeProject, deserializeProject, type AppState, type LoadedFrame } from './state';
 
 const app = document.getElementById('app');
 if (!app) throw new Error('Missing #app');
@@ -50,6 +51,11 @@ app.innerHTML = `
       <h1>SpriteForge</h1>
       <span class="version">core v${CORE_VERSION}</span>
       <div class="spacer"></div>
+      <button id="btn-undo" class="btn" disabled title="Undo (Ctrl+Z)">↶ Undo</button>
+      <button id="btn-redo" class="btn" disabled title="Redo (Ctrl+Shift+Z)">↷ Redo</button>
+      <button id="btn-save" class="btn" title="Save project (Ctrl+S)">Save</button>
+      <button id="btn-load" class="btn" title="Load project">Load</button>
+      <input id="project-input" type="file" accept="application/json,.json" hidden />
       <button id="btn-play" class="btn primary" disabled>▶ Play</button>
       <button id="btn-stop" class="btn" disabled>■ Stop</button>
     </header>
@@ -160,10 +166,78 @@ const exportRatio = $<HTMLSelectElement>('#export-ratio');
 const exportPalette = $<HTMLInputElement>('#export-palette');
 const btnExportPng = $<HTMLButtonElement>('#btn-export-png');
 const btnExportConfig = $<HTMLButtonElement>('#btn-export-config');
+const btnUndo = $<HTMLButtonElement>('#btn-undo');
+const btnRedo = $<HTMLButtonElement>('#btn-redo');
+const btnSave = $<HTMLButtonElement>('#btn-save');
+const btnLoad = $<HTMLButtonElement>('#btn-load');
+const projectInput = $<HTMLInputElement>('#project-input');
 
 function setStatus(msg: string) {
   statusMsg.textContent = msg;
   setTimeout(() => { if (statusMsg.textContent === msg) statusMsg.textContent = ''; }, 4000);
+}
+
+// ---------- undo/redo history ----------
+
+interface Snapshot {
+  frames: LoadedFrame[];
+  animation: Animation;
+  boxes: CollisionBox[];
+  selectedFrameId: string | null;
+  selectedBoxId: string | null;
+}
+
+const history: { past: Snapshot[]; future: Snapshot[] } = { past: [], future: [] };
+const HISTORY_LIMIT = 100;
+
+function snapshot(): Snapshot {
+  return {
+    frames: [...state.frames],
+    animation: JSON.parse(JSON.stringify(state.animation)) as Animation,
+    boxes: JSON.parse(JSON.stringify(state.boxes)) as CollisionBox[],
+    selectedFrameId: state.selectedFrameId,
+    selectedBoxId: state.selectedBoxId,
+  };
+}
+
+function commit() {
+  history.past.push(snapshot());
+  if (history.past.length > HISTORY_LIMIT) history.past.shift();
+  history.future = [];
+  updateHistoryButtons();
+}
+
+function restore(s: Snapshot) {
+  state.frames = s.frames;
+  state.animation = s.animation;
+  state.boxes = s.boxes;
+  state.selectedFrameId = s.selectedFrameId;
+  state.selectedBoxId = s.selectedBoxId;
+}
+
+function undo() {
+  if (!history.past.length) return;
+  history.future.push(snapshot());
+  const s = history.past.pop()!;
+  restore(s);
+  updateHistoryButtons();
+  setStatus('Undo');
+  setStatus('Undo');
+}
+
+function redo() {
+  if (!history.future.length) return;
+  history.past.push(snapshot());
+  const s = history.future.pop()!;
+  restore(s);
+  updateHistoryButtons();
+  render();
+  setStatus('Redo');
+}
+
+function updateHistoryButtons() {
+  btnUndo.disabled = history.past.length === 0;
+  btnRedo.disabled = history.future.length === 0;
 }
 
 function frameById(id: string): LoadedFrame | undefined {
@@ -183,9 +257,11 @@ function currentFrame(): LoadedFrame | undefined {
 async function addFiles(files: FileList | File[]) {
   const list = Array.from(files);
   let added = 0;
+  let pending = false;
   for (const file of list) {
     try {
       const frame = await loadImageFile(file);
+      if (!pending) { commit(); pending = true; }
       state.frames.push(frame);
       state.animation = addFrame(state.animation, frame.id, 100);
       added++;
@@ -202,6 +278,7 @@ async function addFiles(files: FileList | File[]) {
 function removeFrame(id: string) {
   const idx = state.frames.findIndex((f) => f.id === id);
   if (idx < 0) return;
+  commit();
   state.frames.splice(idx, 1);
   state.animation = { ...state.animation, frames: state.animation.frames.filter((f) => f.frameId !== id) };
   state.boxes = state.boxes.filter((b) => b.scope !== 'frame' || b.frameId !== id);
@@ -211,6 +288,7 @@ function removeFrame(id: string) {
 }
 
 function removeTimelineFrame(index: number) {
+  commit();
   state.animation = animRemoveFrame(state.animation, index);
   render();
 }
@@ -218,17 +296,20 @@ function removeTimelineFrame(index: number) {
 function moveTimelineFrame(index: number, dir: -1 | 1) {
   const to = index + dir;
   if (to < 0 || to >= state.animation.frames.length) return;
+  commit();
   state.animation = moveFrame(state.animation, index, to);
   render();
 }
 
 function setDuration(index: number, duration: number) {
   if (!Number.isFinite(duration) || duration <= 0) return;
+  commit();
   state.animation = setFrameDuration(state.animation, index, Math.round(duration));
   render();
 }
 
 function setLoop(loop: LoopMode) {
+  commit();
   state.animation = setLoopMode(state.animation, loop);
   render();
 }
@@ -295,6 +376,7 @@ function setTool(t: Tool) {
   tool = t;
   polygonDraft = [];
   drag = null;
+  dragCommitted = false;
   toolSelect.classList.toggle('active', t === 'select');
   toolRect.classList.toggle('active', t === 'draw-rect');
   toolPolygon.classList.toggle('active', t === 'draw-polygon');
@@ -310,6 +392,7 @@ function commitRect(start: Point, end: Point) {
   const w = Math.abs(end.x - start.x);
   const h = Math.abs(end.y - start.y);
   if (w < 2 || h < 2) return;
+  commit();
   const scope = scopeSelect.value === 'animation' ? 'animation' : 'frame';
   const box = createRectBox(uid('box'), x, y, w, h, scope, scope === 'frame' ? frame.id : undefined, 0);
   state.boxes.push(box);
@@ -321,6 +404,7 @@ function commitRect(start: Point, end: Point) {
 function commitPolygon() {
   const frame = currentFrame();
   if (!frame || polygonDraft.length < 3) { polygonDraft = []; drawPreview(); return; }
+  commit();
   const scope = scopeSelect.value === 'animation' ? 'animation' : 'frame';
   const box = createPolygonBox(uid('box'), polygonDraft, scope, scope === 'frame' ? frame.id : undefined);
   state.boxes.push(box);
@@ -372,10 +456,13 @@ function onCanvasMouseDown(e: MouseEvent) {
   render();
 }
 
+let dragCommitted = false;
+
 function onCanvasMouseMove(e: MouseEvent) {
   const d = drag;
   if (!d) return;
   const p = canvasPos(e);
+  if (d.kind !== 'draw-rect' && !dragCommitted) { commit(); dragCommitted = true; }
   if (d.kind === 'draw-rect') {
     // live preview handled in drawPreview via drag
     drawPreview();
@@ -444,6 +531,7 @@ function onCanvasMouseUp(e: MouseEvent) {
     commitRect(drag.start, p);
   }
   drag = null;
+  dragCommitted = false;
   render();
 }
 
@@ -453,6 +541,7 @@ function onCanvasDblClick() {
 
 function deleteSelectedBox() {
   if (!state.selectedBoxId) return;
+  commit();
   state.boxes = state.boxes.filter((b) => b.id !== state.selectedBoxId);
   state.selectedBoxId = null;
   render();
@@ -520,6 +609,41 @@ btnExportConfig.addEventListener('click', async () => {
   downloadBlob(new Blob([JSON.stringify(res.config, null, 2)], { type: 'application/json' }), `${currentExportName()}.json`);
   setStatus('Exported JSON config');
 });
+
+// ---------- project save/load ----------
+
+async function saveProject() {
+  try {
+    const project = await serializeProject(state.frames, state.animation, state.boxes);
+    const blob = new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' });
+    downloadBlob(blob, `${currentExportName()}.spriteforge.json`);
+    setStatus('Project saved');
+  } catch (err) {
+    setStatus(err instanceof Error ? err.message : String(err));
+  }
+}
+
+async function loadProjectFile(file: File) {
+  try {
+    const text = await file.text();
+    const project = JSON.parse(text);
+    const { frames, animation, boxes } = await deserializeProject(project);
+    commit();
+    state.frames = frames;
+    state.animation = animation;
+    state.boxes = boxes;
+    state.selectedFrameId = null;
+    state.selectedBoxId = null;
+    state.playing = false;
+    if (rafId !== null) cancelAnimationFrame(rafId);
+    btnPlay.textContent = '▶ Play';
+    btnStop.disabled = true;
+    render();
+    setStatus(`Loaded project: ${frames.length} frames`);
+  } catch (err) {
+    setStatus(err instanceof Error ? err.message : String(err));
+  }
+}
 
 // ---------- rendering ----------
 
@@ -806,7 +930,7 @@ canvas.addEventListener('mousemove', (e) => {
   onCanvasMouseMove(e);
 });
 canvas.addEventListener('mouseup', onCanvasMouseUp);
-canvas.addEventListener('mouseleave', () => { if (drag?.kind === 'draw-rect') { drag = null; render(); } });
+canvas.addEventListener('mouseleave', () => { if (drag?.kind === 'draw-rect') { drag = null; dragCommitted = false; render(); } });
 canvas.addEventListener('dblclick', onCanvasDblClick);
 
 dropzone.addEventListener('click', () => fileInput.click());
@@ -828,4 +952,22 @@ window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', (e) => e.preventDefault());
 window.addEventListener('resize', drawPreview);
 
+btnUndo.addEventListener('click', undo);
+btnRedo.addEventListener('click', redo);
+btnSave.addEventListener('click', () => { void saveProject(); });
+btnLoad.addEventListener('click', () => projectInput.click());
+projectInput.addEventListener('change', () => {
+  const f = projectInput.files?.[0];
+  if (f) void loadProjectFile(f);
+  projectInput.value = '';
+});
+
+window.addEventListener('keydown', (e) => {
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+  else if (mod && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
+  else if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); void saveProject(); }
+});
+
+updateHistoryButtons();
 render();
