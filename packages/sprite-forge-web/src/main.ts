@@ -51,7 +51,7 @@ let showBoxes = true;
 app.innerHTML = `
   <div class="app">
     <header class="toolbar">
-      <h1>SpriteForge</h1>
+      <h1><span class="logo">◆</span>SpriteForge</h1>
       <span class="version">core v${CORE_VERSION}</span>
       <div class="spacer"></div>
       <button id="btn-undo" class="btn" disabled title="Undo (Ctrl+Z)">↶ Undo</button>
@@ -104,8 +104,14 @@ app.innerHTML = `
         </div>
         <div class="statusbar">
           <span id="status-frames">0 frames</span>
+          <span class="status-sep"></span>
           <span id="status-anim"></span>
+          <span class="status-sep"></span>
+          <span id="status-tool">Tool: Select</span>
+          <span class="status-sep"></span>
+          <span id="status-sel"></span>
           <span id="status-msg"></span>
+          <span class="shortcuts-hint"><kbd>Space</kbd> play · <kbd>1/2/3</kbd> tools · <kbd>←/→</kbd> frames · <kbd>G</kbd> grid · <kbd>C</kbd> boxes · <kbd>Del</kbd> delete box</span>
         </div>
       </main>
       <aside class="collision-panel">
@@ -163,6 +169,8 @@ const previewInfo = $('#preview-info');
 const statusFrames = $('#status-frames');
 const statusAnim = $('#status-anim');
 const statusMsg = $('#status-msg');
+const statusTool = $('#status-tool');
+const statusSel = $('#status-sel');
 const loopSelect = $<HTMLSelectElement>('#loop-select');
 const btnZoomIn = $<HTMLButtonElement>('#btn-zoom-in');
 const btnZoomOut = $<HTMLButtonElement>('#btn-zoom-out');
@@ -238,7 +246,6 @@ function undo() {
   const s = history.past.pop()!;
   restore(s);
   updateHistoryButtons();
-  setStatus('Undo');
   setStatus('Undo');
 }
 
@@ -686,6 +693,9 @@ function render() {
   });
   frameCount.textContent = `(${state.frames.length})`;
   statusFrames.textContent = `${state.frames.length} frame${state.frames.length === 1 ? '' : 's'}`;
+  statusTool.textContent = `Tool: ${tool === 'select' ? 'Select' : tool === 'draw-rect' ? 'Rect' : 'Polygon'}`;
+  const selBox = state.boxes.find((b) => b.id === state.selectedBoxId);
+  statusSel.textContent = selBox ? `Box: ${selBox.shape} (${selBox.scope})` : state.selectedFrameId ? `Frame: ${frameById(state.selectedFrameId)?.name ?? ''}` : '';
   const total = state.animation.frames.length ? totalDuration(state.animation) : 0;
   statusAnim.textContent = state.animation.frames.length ? `Animation: ${state.animation.frames.length} frames · ${total} ms · ${state.animation.loop}` : 'Animation: empty';
   btnPlay.disabled = state.animation.frames.length === 0;
@@ -1001,11 +1011,39 @@ projectInput.addEventListener('change', () => {
   projectInput.value = '';
 });
 
+function isTypingTarget(e: KeyboardEvent): boolean {
+  const t = e.target as HTMLElement | null;
+  if (!t) return false;
+  const tag = t.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t.isContentEditable;
+}
+
+function stepFrame(dir: -1 | 1) {
+  if (!state.frames.length) return;
+  const idx = state.frames.findIndex((f) => f.id === state.selectedFrameId);
+  const next = idx < 0 ? 0 : (idx + dir + state.frames.length) % state.frames.length;
+  state.selectedFrameId = state.frames[next]!.id;
+  render();
+}
+
 window.addEventListener('keydown', (e) => {
   const mod = e.ctrlKey || e.metaKey;
-  if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
-  else if (mod && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
-  else if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); void saveProject(); }
+  const key = e.key.toLowerCase();
+  if (mod && key === 'z' && !e.shiftKey) { e.preventDefault(); undo(); return; }
+  if (mod && (key === 'y' || (key === 'z' && e.shiftKey))) { e.preventDefault(); redo(); return; }
+  if (mod && key === 's') { e.preventDefault(); void saveProject(); return; }
+  if (isTypingTarget(e)) return;
+  if (key === ' ') { e.preventDefault(); if (state.playing) pause(); else play(); return; }
+  if (key === 'delete' || key === 'backspace') { if (state.selectedBoxId) { e.preventDefault(); deleteSelectedBox(); } return; }
+  if (key === 'g') { gridOn = !gridOn; chkGrid.checked = gridOn; drawPreview(); return; }
+  if (key === 'c') { showBoxes = !showBoxes; chkBoxes.checked = showBoxes; drawPreview(); return; }
+  if (key === 'f') { zoom = 1; drawPreview(); return; }
+  if (key === '1') { setTool('select'); return; }
+  if (key === '2') { setTool('draw-rect'); return; }
+  if (key === '3') { setTool('draw-polygon'); return; }
+  if (key === 'arrowleft') { e.preventDefault(); stepFrame(-1); return; }
+  if (key === 'arrowright') { e.preventDefault(); stepFrame(1); return; }
+  if (key === 'escape') { if (polygonDraft.length) { polygonDraft = []; drawPreview(); } else setTool('select'); return; }
 });
 
 updateHistoryButtons();
