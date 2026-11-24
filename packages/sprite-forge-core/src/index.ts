@@ -23,5 +23,5 @@ export type { TrimResult } from './trim.js';
 export { shelfPack, skylinePack } from './pack.js';
 export type { PackInput, PackedFrame, PackResult, PackOptions } from './pack.js';
 
-export { renderSheet, quantizePalette, encodePng, buildExportConfig } from './export.js';
-export type { FramePixels, PngEncodeOptions, ExportConfig } from './export.js';
+export { renderSheet, quantizePalette, encodePng, buildExportConfig, upscalePixels, renderSheetScaled, buildExport } from './export.js';
+export type { FramePixels, PngEncodeOptions, ExportConfig, PixelRatio, ExportOptions, BuiltExport } from './export.js';

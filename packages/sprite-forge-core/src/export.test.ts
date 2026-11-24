@@ -106,3 +106,46 @@ describe('buildExportConfig', () => {
     expect(config.animations[0]!.duration).toBe(100);
   });
 });
+
+describe('pixel-ratio export', () => {
+  it('upscales pixels nearest-neighbor', async () => {
+    const { upscalePixels } = await import('./export.js');
+    const pixels = new Uint8Array([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255]);
+    const out = upscalePixels(pixels, 2, 2, 2);
+    expect(out.width).toBe(4); expect(out.height).toBe(4);
+    expect(out.pixels[0]).toBe(255); // top-left red
+    expect(out.pixels[(1 * 4 + 1) * 4]).toBe(255); // second pixel of row 0 is red too (nearest)
+    expect(out.pixels[(3 * 4 + 3) * 4 + 2]).toBe(0); // bottom-right yellow
+  });
+
+  it('buildExport produces scaled PNG and config', async () => {
+    const { buildExport } = await import('./export.js');
+    const frames = [{ id: 'a', width: 2, height: 2, pixels: makePixels(2, 2, [10, 20, 30, 255]) }];
+    const packed = shelfPack([{ id: 'a', width: 2, height: 2 }]);
+    const anim = addFrame(createAnimation('a', 'a'), 'a', 100);
+    const boxes = [createRectBox('b1', 0, 0, 2, 2, 'frame', 'a')];
+    const res = buildExport({ name: 'x', image: 'x.png', frames, packed, animations: [anim], boxes, pixelRatio: 2 });
+    expect(res.width).toBe(4); expect(res.height).toBe(4);
+    expect(res.config.sheet.pixelRatio).toBe(2);
+    expect(res.config.frames.a!.width).toBe(4);
+    expect(res.config.frames.a!.boxes[0]).toMatchObject({ width: 4, height: 4 });
+    expect(res.png.length).toBeGreaterThan(8);
+  });
+
+  it('buildExport with palette produces PLTE PNG', async () => {
+    const { buildExport } = await import('./export.js');
+    const frames = [{ id: 'a', width: 2, height: 2, pixels: makePixels(2, 2, [200, 100, 50, 255]) }];
+    const packed = shelfPack([{ id: 'a', width: 2, height: 2 }]);
+    const res = buildExport({ name: 'x', image: 'x.png', frames, packed, animations: [], boxes: [], palette: true });
+    const text = new TextDecoder().decode(res.png);
+    expect(text).toContain('PLTE');
+    expect(res.palette).toBe(true);
+  });
+
+  it('rejects invalid pixel ratio', async () => {
+    const { buildExport } = await import('./export.js');
+    const frames = [{ id: 'a', width: 1, height: 1, pixels: makePixels(1, 1, [0, 0, 0, 255]) }];
+    const packed = shelfPack([{ id: 'a', width: 1, height: 1 }]);
+    expect(() => buildExport({ name: 'x', image: 'x.png', frames, packed, animations: [], boxes: [], pixelRatio: 4 as never })).toThrow();
+  });
+});

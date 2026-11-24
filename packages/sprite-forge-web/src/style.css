@@ -64,3 +64,8 @@ body { margin: 0; font-family: system-ui, sans-serif; background: #14161a; color
 .collision-scope-tag { font-size: 0.65rem; color: #8a8f9a; text-transform: uppercase; letter-spacing: 0.05em; }
 .collision-actions { display: flex; gap: 0.4rem; padding: 0.6rem 0.75rem; border-top: 1px solid #2a2e37; }
 .collision-actions .btn { flex: 1; }
+
+.export-panel { border-top: 1px solid #2a2e37; padding: 0.6rem 0.75rem; display: flex; flex-direction: column; gap: 0.5rem; }
+.export-row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; font-size: 0.8rem; color: #c9cdd6; }
+.export-row.checkbox { justify-content: flex-start; gap: 0.4rem; }
+.export-row select { background: #1d2026; color: #e6e8ee; border: 1px solid #2a2e37; border-radius: 4px; padding: 0.2rem 0.3rem; }

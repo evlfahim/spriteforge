@@ -1,6 +1,10 @@
 import './style.css';
 import {
   CORE_VERSION,
+  shelfPack,
+  buildExport,
+  type FramePixels,
+  type PixelRatio,
   sampleAnimation,
   totalDuration,
   addFrame,
@@ -105,6 +109,19 @@ app.innerHTML = `
           <button id="btn-delete-box" class="btn small" disabled>Delete box</button>
           <button id="btn-export-json" class="btn small">Copy JSON</button>
         </div>
+        <div class="export-panel">
+          <div class="panel-title">Export</div>
+          <label class="export-row">Pixel ratio
+            <select id="export-ratio">
+              <option value="1">1x</option>
+              <option value="2">2x</option>
+              <option value="3">3x</option>
+            </select>
+          </label>
+          <label class="export-row checkbox"><input type="checkbox" id="export-palette" /> Palette PNG (optimized)</label>
+          <button id="btn-export-png" class="btn small primary">Download PNG</button>
+          <button id="btn-export-config" class="btn small">Download JSON</button>
+        </div>
         <div class="hint" style="padding:0 0.75rem">Rect: drag to draw, drag corners to resize, rotate handle to rotate. Polygon: click vertices, double-click to finish.</div>
       </aside>
     </div>
@@ -139,6 +156,10 @@ const scopeSelect = $<HTMLSelectElement>('#scope-select');
 const collisionList = $<HTMLDivElement>('#collision-list');
 const btnDeleteBox = $<HTMLButtonElement>('#btn-delete-box');
 const btnExportJson = $<HTMLButtonElement>('#btn-export-json');
+const exportRatio = $<HTMLSelectElement>('#export-ratio');
+const exportPalette = $<HTMLInputElement>('#export-palette');
+const btnExportPng = $<HTMLButtonElement>('#btn-export-png');
+const btnExportConfig = $<HTMLButtonElement>('#btn-export-config');
 
 function setStatus(msg: string) {
   statusMsg.textContent = msg;
@@ -445,6 +466,60 @@ function exportJson() {
   );
   console.log(json);
 }
+
+// ---------- export ----------
+
+function frameToPixels(frame: LoadedFrame): FramePixels {
+  const c = document.createElement('canvas');
+  c.width = frame.width; c.height = frame.height;
+  const cx = c.getContext('2d')!;
+  cx.drawImage(frame.image, 0, 0);
+  const data = cx.getImageData(0, 0, frame.width, frame.height).data;
+  return { id: frame.id, width: frame.width, height: frame.height, pixels: new Uint8Array(data) };
+}
+
+function currentExportName(): string {
+  return (state.animation.name || 'sprite-sheet').toLowerCase().replace(/[^a-z0-9-_]+/g, '-');
+}
+
+async function doExport() {
+  if (state.frames.length === 0) { setStatus('Import frames first'); return null; }
+  const ratio = Number(exportRatio.value) as PixelRatio;
+  const frames = state.frames.map(frameToPixels);
+  const packed = shelfPack(state.frames.map((f) => ({ id: f.id, width: f.width, height: f.height })));
+  const imageName = `${currentExportName()}@${ratio}x.png`;
+  return buildExport({
+    name: currentExportName(),
+    image: imageName,
+    frames,
+    packed,
+    animations: [state.animation],
+    boxes: state.boxes,
+    pixelRatio: ratio,
+    palette: exportPalette.checked,
+  });
+}
+
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+btnExportPng.addEventListener('click', async () => {
+  const res = await doExport();
+  if (!res) return;
+  downloadBlob(new Blob([res.png.buffer as ArrayBuffer], { type: 'image/png' }), `${currentExportName()}@${res.pixelRatio}x.png`);
+  setStatus(`Exported PNG ${res.width}×${res.height}${res.palette ? ' (palette)' : ''}`);
+});
+
+btnExportConfig.addEventListener('click', async () => {
+  const res = await doExport();
+  if (!res) return;
+  downloadBlob(new Blob([JSON.stringify(res.config, null, 2)], { type: 'application/json' }), `${currentExportName()}.json`);
+  setStatus('Exported JSON config');
+});
 
 // ---------- rendering ----------
 

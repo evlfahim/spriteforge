@@ -205,7 +205,7 @@ export function encodePng(width: number, height: number, rgba: Uint8Array, opts:
 export interface ExportConfig {
   name: string;
   version: 1;
-  sheet: { width: number; height: number; image: string };
+  sheet: { width: number; height: number; image: string; pixelRatio?: number };
   frames: Record<string, { x: number; y: number; width: number; height: number; boxes: unknown[] }>;
   animations: {
     name: string;
@@ -245,3 +245,92 @@ export function buildExportConfig(opts: {
 }
 
 export type { PackedFrame };
+
+// ---------- pixel-ratio export & optimization toggles ----------
+
+export type PixelRatio = 1 | 2 | 3;
+
+/** Nearest-neighbor upscale of an RGBA buffer by an integer ratio. */
+export function upscalePixels(pixels: Uint8Array, width: number, height: number, ratio: number): { width: number; height: number; pixels: Uint8Array } {
+  if (!Number.isInteger(ratio) || ratio < 1) throw new Error('ratio must be a positive integer');
+  if (pixels.length !== width * height * 4) throw new Error('pixel buffer size mismatch');
+  if (ratio === 1) return { width, height, pixels: new Uint8Array(pixels) };
+  const outW = width * ratio, outH = height * ratio;
+  const out = new Uint8Array(outW * outH * 4);
+  for (let y = 0; y < outH; y++) {
+    const sy = Math.floor(y / ratio);
+    for (let x = 0; x < outW; x++) {
+      const sx = Math.floor(x / ratio);
+      const src = (sy * width + sx) * 4;
+      const dst = (y * outW + x) * 4;
+      out[dst] = pixels[src]!; out[dst + 1] = pixels[src + 1]!; out[dst + 2] = pixels[src + 2]!; out[dst + 3] = pixels[src + 3]!;
+    }
+  }
+  return { width: outW, height: outH, pixels: out };
+}
+
+export interface ExportOptions {
+  /** Pixel ratio for the exported PNG (1, 2 or 3). Default 1. */
+  pixelRatio?: PixelRatio;
+  /** Quantize to a palette (color type 3). Default false. */
+  palette?: boolean;
+  /** Max palette colors when palette is enabled. Default 256. */
+  maxColors?: number;
+}
+
+/** Render a packed sheet at the requested pixel ratio. */
+export function renderSheetScaled(frames: FramePixels[], packed: PackResult, ratio: PixelRatio = 1): { width: number; height: number; pixels: Uint8Array } {
+  const base = renderSheet(frames, packed);
+  if (ratio === 1) return { width: packed.width, height: packed.height, pixels: base };
+  return upscalePixels(base, packed.width, packed.height, ratio);
+}
+
+export interface BuiltExport {
+  png: Uint8Array;
+  config: ExportConfig;
+  width: number;
+  height: number;
+  pixelRatio: PixelRatio;
+  palette: boolean;
+}
+
+/**
+ * Full export pipeline: render sheet at pixel ratio, optionally quantize to palette,
+ * encode PNG, and build the JSON config (sheet dims in actual PNG pixels).
+ */
+export function buildExport(opts: {
+  name: string;
+  image: string;
+  frames: FramePixels[];
+  packed: PackResult;
+  animations: Animation[];
+  boxes: CollisionBox[];
+  pixelRatio?: PixelRatio;
+  palette?: boolean;
+  maxColors?: number;
+}): BuiltExport {
+  const ratio = opts.pixelRatio ?? 1;
+  if (ratio !== 1 && ratio !== 2 && ratio !== 3) throw new Error('pixelRatio must be 1, 2 or 3');
+  const sheet = renderSheetScaled(opts.frames, opts.packed, ratio);
+  let png: Uint8Array;
+  if (opts.palette) {
+    const { palette, indices } = quantizePalette(sheet.pixels, opts.maxColors ?? 256);
+    png = encodePng(sheet.width, sheet.height, sheet.pixels, { palette, indices });
+  } else {
+    png = encodePng(sheet.width, sheet.height, sheet.pixels);
+  }
+  const scaledPacked: PackResult = {
+    width: sheet.width,
+    height: sheet.height,
+    frames: opts.packed.frames.map((f) => ({ ...f, x: f.x * ratio, y: f.y * ratio, width: f.width * ratio, height: f.height * ratio })),
+  };
+  const scaledBoxes = opts.boxes.map((b) => {
+    if (b.shape === 'rect') {
+      return { ...b, x: (b.x ?? 0) * ratio, y: (b.y ?? 0) * ratio, width: (b.width ?? 0) * ratio, height: (b.height ?? 0) * ratio };
+    }
+    return { ...b, points: (b.points ?? []).map((pt) => ({ x: pt.x * ratio, y: pt.y * ratio })) };
+  });
+  const config = buildExportConfig({ name: opts.name, image: opts.image, packed: scaledPacked, animations: opts.animations, boxes: scaledBoxes });
+  config.sheet.pixelRatio = ratio;
+  return { png, config, width: sheet.width, height: sheet.height, pixelRatio: ratio, palette: !!opts.palette };
+}
